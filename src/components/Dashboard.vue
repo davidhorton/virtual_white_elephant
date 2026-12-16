@@ -21,8 +21,9 @@
 </template>
 
 <script>
-  import GameBoard from "./GameBoard";
-  import GameBoardLoading from "./GameBoardLoading";
+  import letsPlaySound from '../assets/letsPlay.mp3'
+  import GameBoard from "./GameBoard.vue";
+  import GameBoardLoading from "./GameBoardLoading.vue";
   export default {
     name: "Dashboard",
     components: {
@@ -36,7 +37,7 @@
     },
     methods: {
       onStartGame() {
-        const audio = new Audio(require('../assets/letsPlay.mp3'));
+        const audio = new Audio(letsPlaySound);
         audio.play();
         this.waitingToStart = false;
         setTimeout(() => this.loading = false,5000);

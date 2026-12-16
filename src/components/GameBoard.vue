@@ -3,10 +3,10 @@
   <div>
     <!--Opening gift transitions-->
     <transition v-on:enter="enterBigGift" v-bind:css="false">
-      <img v-if="showBigGift" class="big-gift" v-bind:src="require('../assets/gift_' + justOpenedGift.color + '.png')" alt="big gift">
+      <img v-if="showBigGift" class="big-gift" v-bind:src="assetUrl('gift_' + justOpenedGift.color + '.png')" alt="big gift">
     </transition>
     <transition v-on:enter="enterBigGiftVideo" v-bind:css="false">
-      <img v-if="showBigGift" class="big-gift-video" v-bind:src="require('../assets/titleBlack.png')" alt="big gift">
+      <img v-if="showBigGift" class="big-gift-video" v-bind:src="titleBlackImage" alt="big gift">
     </transition>
     <transition v-on:enter="enterAfterGiftButton" v-bind:css="false">
       <b-button v-if="showBigGift" @click="onContinueAfterGift" id="continue-after-gift-button" size="lg" variant="primary">Continue -></b-button>
@@ -16,13 +16,13 @@
     </transition>
     <transition v-on:enter="enterAfterGiftVideo" v-bind:css="false">
       <video v-if="showBigGift" id="gift-video" ref="giftVideo">
-        <source v-bind:src="require('../assets/giftvideos/' + justOpenedGift.videoName)" type="video/mp4">
+        <source v-bind:src="giftVideoUrl(justOpenedGift.videoName)" type="video/mp4">
       </video>
     </transition>
 
     <!--Stealing stuff transitions-->
     <transition v-on:enter="enterStealBorder" v-bind:css="false">
-      <img v-if="showStealEventText" class="big-gift" v-bind:src="require('../assets/stealBorder.png')" alt="big gift">
+      <img v-if="showStealEventText" class="big-gift" v-bind:src="stealBorderImage" alt="big gift">
     </transition>
     <transition v-on:enter="enterStealOtherStuff" v-bind:css="false">
       <h1 class="steal-event-text" v-if="showStealEventText">{{stealEventText}}</h1>
@@ -33,7 +33,7 @@
 
     <!--The "mom is not allowed to end the game" transitions-->
     <transition v-on:enter="enterProhibitedEndBorder" v-bind:css="false">
-      <img v-if="showProhibitedEndEventText" class="big-gift" v-bind:src="require('../assets/stealBorder.png')" alt="big gift">
+      <img v-if="showProhibitedEndEventText" class="big-gift" v-bind:src="stealBorderImage" alt="big gift">
     </transition>
     <transition v-on:enter="enterProhibitedEndOtherStuff" v-bind:css="false">
       <h1 class="steal-event-text" v-if="showProhibitedEndEventText">{{prohibitedEndEventText}}</h1>
@@ -88,7 +88,7 @@
         <b-row>
           <b-col v-for="gift in gifts" :key="gift.id" :style="{visibility: gift.opened ? 'hidden' : 'visible'}">
             <div class="gift-area" @click="()=>{onOpenGift(gift)}">
-              <img v-if="gift.color !== ''" class="gift-image" v-bind:src="require('../assets/gift_' + gift.color + '.png')" alt="gift">
+              <img v-if="gift.color !== ''" class="gift-image" v-bind:src="assetUrl('gift_' + gift.color + '.png')" alt="gift">
               <div class="gift-number">
                 <p>{{gift.number}}</p>
               </div>
@@ -104,15 +104,15 @@
       </b-card>
       <b-container style="position: fixed; overflow: scroll; max-height: 1300px; width: 800px; margin-left: -400px; left: 50%; background: white">
         <h2 class="report-header">Distribution Report</h2>
-        <b-table striped hover :items="gifts" :fields="distributionFields" sort-by="giver" sort-desc=false></b-table>
+        <b-table striped hover :items="gifts" :fields="distributionFields" v-model:sort-by="distributionSortBy"></b-table>
         <h2 class="report-header">Most Popular Gifts</h2>
-        <b-table striped hover :items="gifts" :fields="favoriteGiftsFields" sort-by="stolenCount" sort-desc=true></b-table>
+        <b-table striped hover :items="gifts" :fields="favoriteGiftsFields" v-model:sort-by="favoriteGiftsSortBy"></b-table>
         <h2 class="report-header">Biggest Stealers</h2>
-        <b-table striped hover :items="players" :fields="biggestStealersFields" sort-by="stealInitiatorCount" sort-desc=true></b-table>
+        <b-table striped hover :items="players" :fields="biggestStealersFields" v-model:sort-by="biggestStealersSortBy"></b-table>
         <h2 class="report-header">Most Picked On</h2>
-        <b-table striped hover :items="players" :fields="mostPickedOnFields" sort-by="stolenFromCount" sort-desc=true></b-table>
+        <b-table striped hover :items="players" :fields="mostPickedOnFields" v-model:sort-by="mostPickedOnSortBy"></b-table>
         <h2 class="report-header">Slow Pokes</h2>
-        <b-table striped hover :items="players" :fields="slowPokesFields" sort-by="timeSpentMilliseconds" sort-desc=true></b-table>
+        <b-table striped hover :items="players" :fields="slowPokesFields" v-model:sort-by="slowPokesSortBy"></b-table>
       </b-container>
     </div>
 
@@ -125,10 +125,23 @@
 
 <script>
   import Velocity from 'velocity-animate'
+  import { useModal } from 'bootstrap-vue-next/composables/useModal'
   import { config } from "../gameDefinition.js";
+  import stealSoundFile from '../assets/stealSound.mp3'
+  import openGiftSoundFile from '../assets/openGiftSound.mp3'
+  import thatsTheGameSound from '../assets/thatsTheGame.mp3'
+  import titleBlackImage from '../assets/titleBlack.png'
+  import stealBorderImage from '../assets/stealBorder.png'
+
+  // Vite needs the directory to be a static part of the URL so it can bundle the files
+  const assetUrl = name => new URL(`../assets/${name}`, import.meta.url).href;
+  const giftVideoUrl = name => new URL(`../assets/giftvideos/${name}`, import.meta.url).href;
 
   export default {
     name: "GameBoard",
+    setup() {
+      return { modal: useModal() };
+    },
     data() {
       return {
         finished: false,
@@ -166,6 +179,13 @@
         stealLimitInPlace: false,
         stealLimitThisRound: config.stealLimitStartingValue,
         stealCountThisRound: 0,
+        titleBlackImage,
+        stealBorderImage,
+        distributionSortBy: [{ key: 'giver', order: 'desc' }],
+        favoriteGiftsSortBy: [{ key: 'stolenCount', order: 'desc' }],
+        biggestStealersSortBy: [{ key: 'stealInitiatorCount', order: 'desc' }],
+        mostPickedOnSortBy: [{ key: 'stolenFromCount', order: 'desc' }],
+        slowPokesSortBy: [{ key: 'timeSpentMilliseconds', order: 'desc' }],
       };
     },
     computed: {
@@ -174,6 +194,8 @@
       }
     },
     methods: {
+      assetUrl,
+      giftVideoUrl,
       findPlayerByOrder(order) {
         for (let i = 0; i < this.players.length; i++) {
           const player = this.players[i];
@@ -194,7 +216,7 @@
           this.showProhibitedEndEventText = true;
           this.lastGift = gift;
           setTimeout(() => {
-            const audio = new Audio(require('../assets/stealSound.mp3'));
+            const audio = new Audio(stealSoundFile);
             audio.play();
           }, 300);
           return;
@@ -222,7 +244,7 @@
         gift.opened = true;
         this.currentPlayer.selected = true;
         setTimeout(() => {
-          const audio = new Audio(require('../assets/openGiftSound.mp3'));
+          const audio = new Audio(openGiftSoundFile);
           audio.play();
         }, 300);
       },
@@ -279,7 +301,7 @@
         this.currentPlayer = playerGettingRobbed;
         this.showStealEventText = true;
         setTimeout(() => {
-          const audio = new Audio(require('../assets/stealSound.mp3'));
+          const audio = new Audio(stealSoundFile);
           audio.play();
         }, 300);
       },
@@ -323,9 +345,10 @@
             cleanUp();
 
             if (this.firstPlayerEndSwap && (this.firstPlayerEndSwapStrict || !this.firstPlayerWasStolenFrom)) {
-              this.$bvModal.msgBoxConfirm("Does " + this.players[0].name + " want to swap?")
-                .then(value => {
-                  this.doingEndSwap = value;
+              this.modal.create({ body: "Does " + this.players[0].name + " want to swap?", okTitle: "OK", cancelTitle: "Cancel", centered: true })
+                .show()
+                .then(event => {
+                  this.doingEndSwap = event.ok === true;
                   if (this.doingEndSwap) {
                     this.currentPlayer = this.players[0];
                   }
@@ -351,7 +374,7 @@
         }
       },
       finishGame() {
-        const audio = new Audio(require('../assets/thatsTheGame.mp3'));
+        const audio = new Audio(thatsTheGameSound);
         audio.play();
 
         function convertTimeToString(ms, delim = " : ") {
