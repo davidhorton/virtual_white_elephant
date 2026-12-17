@@ -128,6 +128,7 @@
   import { useModal } from 'bootstrap-vue-next/composables/useModal'
   import { config } from "../gameDefinition.js";
   import { saveGame, loadGame } from "../gameStorage.js";
+  import { undoState } from "../undoState.js";
   import stealSoundFile from '../assets/stealSound.mp3'
   import openGiftSoundFile from '../assets/openGiftSound.mp3'
   import thatsTheGameSound from '../assets/thatsTheGame.mp3'
@@ -165,6 +166,7 @@
         lastGift: {},
         endOverride: false,
         awaitingEndSwapDecision: false,
+        undoSnapshot: null, // state just before the most recent steal; in memory only, never saved
         currentPlayer: {},
         lastTurnStartTime: 0,
         openedGiftCount: 0,
@@ -219,6 +221,10 @@
       },
     },
     watch: {
+      undoSnapshot(snapshot) {
+        undoState.available = snapshot !== null;
+        undoState.description = snapshot ? snapshot.description : '';
+      },
       snapshot: {
         deep: true,
         handler(state) {
@@ -257,6 +263,7 @@
           return;
         }
 
+        this.undoSnapshot = null; // opening a gift can't be undone, and neither can anything before it
         this.openedGiftCount++;
         if (this.gifts.length - this.openedGiftCount <= this.stealLimitStartFromEnd) {
           this.stealLimitInPlace = true;
@@ -300,6 +307,8 @@
           return;
         }
 
+        // The final end-swap steal ends the game, so it can't be undone
+        this.undoSnapshot = this.doingEndSwap ? null : this.captureUndoSnapshot();
         this.registerPlayerTime();
 
         if (playerGettingRobbed.order === 1) {
@@ -310,6 +319,9 @@
         playerGettingRobbed.bonusEligible = false;
         this.stealCountThisRound++;
         this.stealEventText = this.currentPlayer.name + " stole the \"" + playerGettingRobbed.giftDesc + "\" from " + playerGettingRobbed.name + "!" + (getsABonus ? " Plus a bonus!": "");
+        if (this.undoSnapshot) {
+          this.undoSnapshot.description = this.stealEventText;
+        }
         this.justStoleSomething = true;
         this.justStolenGiftID = playerGettingRobbed.giftID;
         this.currentPlayer.selected = true;
@@ -339,6 +351,36 @@
           const audio = new Audio(stealSoundFile);
           audio.play();
         }, 300);
+      },
+      captureUndoSnapshot() {
+        return {
+          description: '',
+          players: JSON.parse(JSON.stringify(this.players)),
+          gifts: JSON.parse(JSON.stringify(this.gifts)),
+          currentPlayerId: this.currentPlayer.id,
+          justStoleSomething: this.justStoleSomething,
+          justStolenGiftID: this.justStolenGiftID,
+          stealCountThisRound: this.stealCountThisRound,
+          firstPlayerWasStolenFrom: this.firstPlayerWasStolenFrom,
+          lastTurnStartTime: this.lastTurnStartTime,
+        };
+      },
+      undoLastSteal() {
+        const saved = this.undoSnapshot;
+        if (!saved) {
+          return;
+        }
+        // Copy values back into the existing objects (rather than replacing them) so the columns keep working
+        saved.players.forEach(savedPlayer => Object.assign(this.players.find(p => p.id === savedPlayer.id), savedPlayer));
+        saved.gifts.forEach(savedGift => Object.assign(this.gifts.find(g => g.id === savedGift.id), savedGift));
+        this.currentPlayer = this.players.find(p => p.id === saved.currentPlayerId);
+        this.justStoleSomething = saved.justStoleSomething;
+        this.justStolenGiftID = saved.justStolenGiftID;
+        this.stealCountThisRound = saved.stealCountThisRound;
+        this.firstPlayerWasStolenFrom = saved.firstPlayerWasStolenFrom;
+        this.lastTurnStartTime = saved.lastTurnStartTime; // so the time spent before the mistake still counts
+        this.showStealEventText = false;
+        this.undoSnapshot = null; // only one step back
       },
       findGiftByID(giftID) {
         for (let i = 0; i < this.gifts.length; i++) {
@@ -612,7 +654,12 @@
         // A pending "can they end the game?" vote is simply dropped; they can click the last gift again.
       },
     },
+    beforeUnmount() {
+      undoState.available = false;
+      undoState.undo = () => {};
+    },
     mounted() {
+      undoState.undo = () => this.undoLastSteal();
       const saved = loadGame();
       if (saved) {
         this.restoreGame(saved);

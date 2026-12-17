@@ -4,6 +4,10 @@
       <font-awesome-icon icon="gear" />
     </b-button>
     <b-list-group v-if="open" class="menu-list shadow">
+      <b-list-group-item button :disabled="!undoState.available" @click="onUndo">
+        Undo last steal
+        <div v-if="undoState.available" class="undo-description">{{ undoState.description }}</div>
+      </b-list-group-item>
       <b-list-group-item button @click="onNewGame">Start a new game</b-list-group-item>
     </b-list-group>
   </div>
@@ -12,16 +16,21 @@
 <script>
   import { useModal } from 'bootstrap-vue-next/composables/useModal'
   import { clearGame } from '../gameStorage.js'
+  import { undoState } from '../undoState.js'
 
   export default {
     name: "GameMenu",
     setup() {
-      return { modal: useModal() };
+      return { modal: useModal(), undoState };
     },
     data() {
       return { open: false };
     },
     methods: {
+      onUndo() {
+        this.open = false;
+        undoState.undo();
+      },
       onNewGame() {
         this.open = false;
         this.modal.create({
@@ -71,6 +80,10 @@
     position: absolute;
     right: 0;
     margin-top: 4px;
-    width: 200px;
+    width: 280px;
+  }
+  .undo-description {
+    font-size: 0.8em;
+    opacity: 0.8;
   }
 </style>
