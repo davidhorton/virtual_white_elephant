@@ -127,6 +127,7 @@
   import Velocity from 'velocity-animate'
   import { useModal } from 'bootstrap-vue-next/composables/useModal'
   import { config } from "../gameDefinition.js";
+  import { saveGame, loadGame } from "../gameStorage.js";
   import stealSoundFile from '../assets/stealSound.mp3'
   import openGiftSoundFile from '../assets/openGiftSound.mp3'
   import thatsTheGameSound from '../assets/thatsTheGame.mp3'
@@ -163,6 +164,7 @@
         prohibitedEndEventText: '',
         lastGift: {},
         endOverride: false,
+        awaitingEndSwapDecision: false,
         currentPlayer: {},
         lastTurnStartTime: 0,
         openedGiftCount: 0,
@@ -191,7 +193,40 @@
     computed: {
       justOpenedGiftUrl() {
         return this.justOpenedGift.description + ": " + this.justOpenedGift.url
-      }
+      },
+      // Everything needed to resume the game after a page reload. Purely cosmetic state
+      // (animations, report table fields, columns) is rebuilt on restore instead.
+      snapshot() {
+        return {
+          players: this.players,
+          gifts: this.gifts,
+          currentPlayerId: this.currentPlayer.id,
+          justOpenedGiftId: this.justOpenedGift.id,
+          showBigGift: this.showBigGift,
+          showStealEventText: this.showStealEventText,
+          awaitingEndSwapDecision: this.awaitingEndSwapDecision,
+          finished: this.finished,
+          doingEndSwap: this.doingEndSwap,
+          endOverride: this.endOverride,
+          firstPlayerWasStolenFrom: this.firstPlayerWasStolenFrom,
+          justStoleSomething: this.justStoleSomething,
+          justStolenGiftID: this.justStolenGiftID,
+          openedGiftCount: this.openedGiftCount,
+          stealLimitInPlace: this.stealLimitInPlace,
+          stealLimitThisRound: this.stealLimitThisRound,
+          stealCountThisRound: this.stealCountThisRound,
+        };
+      },
+    },
+    watch: {
+      snapshot: {
+        deep: true,
+        handler(state) {
+          if (state.currentPlayerId) { // not set up yet
+            saveGame(state);
+          }
+        },
+      },
     },
     methods: {
       assetUrl,
@@ -345,26 +380,31 @@
             cleanUp();
 
             if (this.firstPlayerEndSwap && (this.firstPlayerEndSwapStrict || !this.firstPlayerWasStolenFrom)) {
-              this.modal.create({ body: "Does " + this.players[0].name + " want to swap?", okTitle: "OK", cancelTitle: "Cancel", centered: true })
-                .show()
-                .then(event => {
-                  this.doingEndSwap = event.ok === true;
-                  if (this.doingEndSwap) {
-                    this.currentPlayer = this.players[0];
-                  }
-                  else {
-                    this.finishGame();
-                  }
-                })
-                .catch(err => {
-                  console.log("failed for some reason: " + err);
-                })
+              this.promptEndSwap();
             }
             else {
               this.finishGame();
             }
           }
         }
+      },
+      promptEndSwap() {
+        this.awaitingEndSwapDecision = true;
+        this.modal.create({ body: "Does " + this.players[0].name + " want to swap?", okTitle: "OK", cancelTitle: "Cancel", centered: true })
+          .show()
+          .then(event => {
+            this.awaitingEndSwapDecision = false;
+            this.doingEndSwap = event.ok === true;
+            if (this.doingEndSwap) {
+              this.currentPlayer = this.players[0];
+            }
+            else {
+              this.finishGame();
+            }
+          })
+          .catch(err => {
+            console.log("failed for some reason: " + err);
+          })
       },
       onContinueAfterSteal() {
         this.restartTurnTime();
@@ -376,7 +416,9 @@
       finishGame() {
         const audio = new Audio(thatsTheGameSound);
         audio.play();
-
+        this.buildReport();
+      },
+      buildReport() {
         function convertTimeToString(ms, delim = " : ") {
           const showWith0 = value => (value < 10 ? `0${value}` : value);
           const hours = showWith0(Math.floor((ms / (1000 * 60 * 60)) % 60));
@@ -456,87 +498,127 @@
         Velocity(el, { opacity: 1 }, { duration: 500});
         setTimeout(()=> this.$refs.giftVideo.play(), 5100);
       },
-    },
-    mounted() {
-      function shuffle(a) {
-        for (let i = a.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [a[i], a[j]] = [a[j], a[i]];
-        }
-        return a;
-      }
+      splitIntoColumns() {
+        let listCounter = 1;
+        for (let i = 0; i < this.players.length; i++) {
+          const player = this.players[i];
+          if (listCounter === 1) {
+            this.playersColumn1.push(player);
+          }
+          if (listCounter === 2) {
+            this.playersColumn2.push(player);
+          }
+          if (listCounter === 3) {
+            this.playersColumn3.push(player);
+          }
 
-      //Either randomize the gifts or put them in the pre-defined order
-      if (this.randomizeGiftPlacement) {
-        this.gifts = shuffle(this.gifts);
-      } else {
-        const tempGifts = []
-        for (let i = 0; i < this.gifts.length; i++) {
-          for (let j = 0; j < this.gifts.length; j++) {
-            const gift = this.gifts[j];
-            if (gift.number === (i + 1)) {
-              tempGifts.push(gift);
-            }
+          listCounter++;
+          if (listCounter === 4) {
+            listCounter = 1;
           }
         }
-        this.gifts = tempGifts;
-      }
-      //Assign random gift colors
-      const possibleGiftColors = ["blue", "green", "orange", "pink", "red", "yellow"]
-      for (let i = 0; i < this.gifts.length; i++) {
-        const gift = this.gifts[i];
-        gift.number = i + 1
-        gift.color = possibleGiftColors[Math.floor(Math.random() * possibleGiftColors.length)];
-      }
-
-      const playersSorted = [];
-      for (let i = 0; i < this.players.length; i++) {
-        console.log("searching for order " + (i + 1))
-        const player = this.findPlayerByOrder(i + 1)
-        console.log("Found " + player.name)
-        playersSorted.push(player);
-      }
-      this.players = playersSorted;
-
-      //Split the players into 3 groups
-      let listCounter = 1;
-      for (let i = 0; i < this.players.length; i++) {
-        const player = this.players[i];
-        if (listCounter === 1) {
-          this.playersColumn1.push(player);
-        }
-        if (listCounter === 2) {
-          this.playersColumn2.push(player);
-        }
-        if (listCounter === 3) {
-          this.playersColumn3.push(player);
+      },
+      setupNewGame() {
+        function shuffle(a) {
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [a[i], a[j]] = [a[j], a[i]];
+          }
+          return a;
         }
 
-        listCounter++;
-        if (listCounter === 4) {
-          listCounter = 1;
+        //Either randomize the gifts or put them in the pre-defined order
+        if (this.randomizeGiftPlacement) {
+          this.gifts = shuffle(this.gifts);
+        } else {
+          const tempGifts = []
+          for (let i = 0; i < this.gifts.length; i++) {
+            for (let j = 0; j < this.gifts.length; j++) {
+              const gift = this.gifts[j];
+              if (gift.number === (i + 1)) {
+                tempGifts.push(gift);
+              }
+            }
+          }
+          this.gifts = tempGifts;
         }
-      }
+        //Assign random gift colors
+        const possibleGiftColors = ["blue", "green", "orange", "pink", "red", "yellow"]
+        for (let i = 0; i < this.gifts.length; i++) {
+          const gift = this.gifts[i];
+          gift.number = i + 1
+          gift.color = possibleGiftColors[Math.floor(Math.random() * possibleGiftColors.length)];
+        }
 
-      //Assign the orders so it goes down each list
-      let playerCounter = 1;
-      for (let i = 0; i < this.playersColumn1.length; i++) {
-        this.playersColumn1[i].order = playerCounter;
-        playerCounter++;
-      }
-      for (let i = 0; i < this.playersColumn2.length; i++) {
-        this.playersColumn2[i].order = playerCounter;
-        playerCounter++;
-      }
-      for (let i = 0; i < this.playersColumn3.length; i++) {
-        this.playersColumn3[i].order = playerCounter;
-        playerCounter++;
-      }
+        const playersSorted = [];
+        for (let i = 0; i < this.players.length; i++) {
+          console.log("searching for order " + (i + 1))
+          const player = this.findPlayerByOrder(i + 1)
+          console.log("Found " + player.name)
+          playersSorted.push(player);
+        }
+        this.players = playersSorted;
 
-      console.log("about to do this")
-      this.currentPlayer = this.findPlayerByOrder(1);
-      console.log("current player" + this.currentPlayer.name)
-      this.restartTurnTime();
+        this.splitIntoColumns();
+
+        //Assign the orders so it goes down each list
+        let playerCounter = 1;
+        for (let i = 0; i < this.playersColumn1.length; i++) {
+          this.playersColumn1[i].order = playerCounter;
+          playerCounter++;
+        }
+        for (let i = 0; i < this.playersColumn2.length; i++) {
+          this.playersColumn2[i].order = playerCounter;
+          playerCounter++;
+        }
+        for (let i = 0; i < this.playersColumn3.length; i++) {
+          this.playersColumn3[i].order = playerCounter;
+          playerCounter++;
+        }
+
+        this.currentPlayer = this.findPlayerByOrder(1);
+        this.restartTurnTime();
+      },
+      // Resume a saved game. Anything that was mid-animation is resolved immediately instead of replayed.
+      restoreGame(saved) {
+        this.players = saved.players;
+        this.gifts = saved.gifts;
+        this.splitIntoColumns();
+        this.currentPlayer = this.players.find(p => p.id === saved.currentPlayerId);
+        this.finished = saved.finished;
+        this.doingEndSwap = saved.doingEndSwap;
+        this.endOverride = saved.endOverride;
+        this.firstPlayerWasStolenFrom = saved.firstPlayerWasStolenFrom;
+        this.justStoleSomething = saved.justStoleSomething;
+        this.justStolenGiftID = saved.justStolenGiftID;
+        this.openedGiftCount = saved.openedGiftCount;
+        this.stealLimitInPlace = saved.stealLimitInPlace;
+        this.stealLimitThisRound = saved.stealLimitThisRound;
+        this.stealCountThisRound = saved.stealCountThisRound;
+        this.restartTurnTime(); // time the page was closed doesn't count against the current player
+
+        if (this.finished) {
+          this.buildReport();
+        } else if (saved.showBigGift) {
+          // Reload happened during a gift reveal: skip it, same as clicking "Continue"
+          this.justOpenedGift = this.findGiftByID(saved.justOpenedGiftId);
+          this.onContinueAfterGift();
+        } else if (saved.showStealEventText) {
+          // Reload happened during a steal announcement: the steal is already applied, so just continue
+          this.onContinueAfterSteal();
+        } else if (saved.awaitingEndSwapDecision) {
+          this.promptEndSwap();
+        }
+        // A pending "can they end the game?" vote is simply dropped; they can click the last gift again.
+      },
+    },
+    mounted() {
+      const saved = loadGame();
+      if (saved) {
+        this.restoreGame(saved);
+      } else {
+        this.setupNewGame();
+      }
     },
   }
 </script>
@@ -604,7 +686,7 @@
     opacity: 0;
     position: fixed;
     right: 0;
-    top: 0;
+    top: 50px; /* leave room for the menu gear in the corner */
     z-index: 999999999;
   }
   .steal-event-text {
@@ -657,7 +739,7 @@
   }
   #steal-counter-container {
     position: fixed;
-    top: 0;
+    top: 50px; /* leave room for the menu gear in the corner */
     right: 0;
     z-index: 99999999;
     background: white;

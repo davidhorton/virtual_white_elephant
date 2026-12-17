@@ -1,5 +1,6 @@
 <template>
   <div>
+    <GameMenu />
     <video autoplay muted loop id="background-video">
       <source src="../assets/background.mp4" type="video/mp4">
     </video>
@@ -24,15 +25,19 @@
   import letsPlaySound from '../assets/letsPlay.mp3'
   import GameBoard from "./GameBoard.vue";
   import GameBoardLoading from "./GameBoardLoading.vue";
+  import GameMenu from "./GameMenu.vue";
+  import { loadGame } from "../gameStorage.js";
   export default {
     name: "Dashboard",
     components: {
-      GameBoard, GameBoardLoading
+      GameBoard, GameBoardLoading, GameMenu
     },
     data() {
+      // If a game is already in progress (e.g. the page was reloaded), skip the start screen and loader
+      const resuming = loadGame() !== null;
       return {
-        waitingToStart: true,
-        loading: true,
+        waitingToStart: !resuming,
+        loading: !resuming,
       }
     },
     methods: {
