@@ -31,6 +31,20 @@
       <b-button v-if="showStealEventText" @click="onContinueAfterSteal" id="steal-event-continue-button" variant="error">Continue -></b-button>
     </transition>
 
+    <!--Bonus gift wheel: shown after the steal message when the stealer earned a bonus-->
+    <div v-if="bonusPending && !showStealEventText" class="bonus-overlay">
+      <template v-if="bonusWinner && bonusResultVisible">
+        <h1>{{bonusRecipient.name}} wins the {{bonusWinner.name}}!</h1>
+        <h3>From {{bonusWinner.giver}}</h3>
+        <img class="bonus-image" :src="bonusImageUrl(bonusWinner.image)" :alt="bonusWinner.name">
+        <b-button @click="onContinueAfterBonus" size="lg" variant="primary">Continue -></b-button>
+      </template>
+      <template v-else>
+        <h1>{{bonusRecipient.name}} gets a bonus gift! Spin the wheel!</h1>
+        <FortuneWheel class="bonus-wheel" :prizes="bonusWheelPrizes" :useWeight="true" :canvas="bonusWheelCanvas" :duration="5000" :disabled="!!bonusWinner" @rotateEnd="onBonusSpinEnd" />
+      </template>
+    </div>
+
     <!--The "mom is not allowed to end the game" transitions-->
     <transition v-on:enter="enterProhibitedEndBorder" v-bind:css="false">
       <img v-if="showProhibitedEndEventText" class="big-gift" v-bind:src="stealBorderImage" alt="big gift">
@@ -105,6 +119,10 @@
       <b-container style="position: fixed; overflow: scroll; max-height: 1300px; width: 800px; margin-left: -400px; left: 50%; background: white">
         <h2 class="report-header">Distribution Report</h2>
         <b-table striped hover :items="gifts" :fields="distributionFields" v-model:sort-by="distributionSortBy"></b-table>
+        <template v-if="bonusGifts.length">
+          <h2 class="report-header">Bonus Gift Distributions</h2>
+          <b-table striped hover :items="bonusGifts" :fields="bonusGiftFields"></b-table>
+        </template>
         <h2 class="report-header">Most Popular Gifts</h2>
         <b-table striped hover :items="gifts" :fields="favoriteGiftsFields" v-model:sort-by="favoriteGiftsSortBy"></b-table>
         <h2 class="report-header">Biggest Stealers</h2>
@@ -125,6 +143,8 @@
 
 <script>
   import Velocity from 'velocity-animate'
+  import FortuneWheel from 'vue-fortune-wheel'
+  import 'vue-fortune-wheel/style.css'
   import { useModal } from 'bootstrap-vue-next/composables/useModal'
   import { config } from "../gameDefinition.js";
   import { saveGame, loadGame } from "../gameStorage.js";
@@ -138,9 +158,16 @@
   // Vite needs the directory to be a static part of the URL so it can bundle the files
   const assetUrl = name => new URL(`../assets/${name}`, import.meta.url).href;
   const giftVideoUrl = name => new URL(`../assets/giftvideos/${name}`, import.meta.url).href;
+  const bonusImageUrl = name => new URL(`../assets/bonusgifts/${name}`, import.meta.url).href;
+
+  const BONUS_WHEEL_COLORS = [
+    '#e6194b', '#3cb44b', '#f5b800', '#4363d8', '#f58231', '#911eb4',
+    '#0fb5c4', '#e83e8c', '#7cb518', '#6f42c1', '#fd7e14', '#20c997',
+  ];
 
   export default {
     name: "GameBoard",
+    components: { FortuneWheel },
     setup() {
       return { modal: useModal() };
     },
@@ -172,10 +199,16 @@
         openedGiftCount: 0,
         players: config.players,
         gifts: config.gifts,
+        bonusGifts: config.bonusGifts || [],
+        bonusRecipientId: 0, // the stealer who earned a bonus gift that hasn't been resolved yet (0 = none)
+        bonusWinnerId: 0, // the bonus gift the wheel landed on, until the player clicks Continue
+        bonusResultVisible: false, // not saved; lets the wheel stay on screen for a moment after it stops
+        bonusWheelCanvas: { radius: 250, textRadius: 170, textLength: 10, fontSize: 22, lineHeight: 24, borderWidth: 8, borderColor: '#584b43', btnWidth: 110 },
         playersColumn1: [],
         playersColumn2: [],
         playersColumn3: [],
         distributionFields: [],
+        bonusGiftFields: [],
         favoriteGiftsFields: [],
         biggestStealersFields: [],
         mostPickedOnFields: [],
@@ -196,12 +229,40 @@
       justOpenedGiftUrl() {
         return this.justOpenedGift.description + ": " + this.justOpenedGift.url
       },
+      bonusPending() {
+        return this.bonusRecipientId !== 0;
+      },
+      bonusRecipient() {
+        return this.players.find(p => p.id === this.bonusRecipientId);
+      },
+      bonusGiftsRemaining() {
+        return this.bonusGifts.filter(g => !g.recipient).length;
+      },
+      bonusWinner() {
+        return this.bonusGifts.find(g => g.id === this.bonusWinnerId);
+      },
+      // Gifts not yet awarded, each with an equal chance (weight 1). The winner stays in the list after it is
+      // awarded so the wheel doesn't redraw itself while it is still on screen.
+      bonusWheelPrizes() {
+        const available = this.bonusGifts.filter(g => !g.recipient || g.id === this.bonusWinnerId);
+        return available.map((g, i) => ({
+          id: g.id,
+          name: g.name,
+          value: g.name,
+          bgColor: i === available.length - 1 && i % BONUS_WHEEL_COLORS.length === 0 && i > 0 ? BONUS_WHEEL_COLORS[5] : BONUS_WHEEL_COLORS[i % BONUS_WHEEL_COLORS.length],
+          color: '#ffffff',
+          weight: 1,
+        }));
+      },
       // Everything needed to resume the game after a page reload. Purely cosmetic state
       // (animations, report table fields, columns) is rebuilt on restore instead.
       snapshot() {
         return {
           players: this.players,
           gifts: this.gifts,
+          bonusGifts: this.bonusGifts,
+          bonusRecipientId: this.bonusRecipientId,
+          bonusWinnerId: this.bonusWinnerId,
           currentPlayerId: this.currentPlayer.id,
           justOpenedGiftId: this.justOpenedGift.id,
           showBigGift: this.showBigGift,
@@ -237,6 +298,7 @@
     methods: {
       assetUrl,
       giftVideoUrl,
+      bonusImageUrl,
       findPlayerByOrder(order) {
         for (let i = 0; i < this.players.length; i++) {
           const player = this.players[i];
@@ -276,7 +338,7 @@
         this.currentPlayer.roundLastOpened = this.openedGiftCount;
         for (let i = 0; i < this.players.length; i++) {
           const aPlayer = this.players[i];
-          aPlayer.bonusEligible = aPlayer.roundLastOpened > 0 && aPlayer.stolenFromCount === 0 && ((this.openedGiftCount - this.bonusGiftEligibleNumber) >= aPlayer.roundLastOpened);
+          aPlayer.bonusEligible = this.bonusGiftsRemaining > 0 && aPlayer.roundLastOpened > 0 && aPlayer.stolenFromCount === 0 && ((this.openedGiftCount - this.bonusGiftEligibleNumber) >= aPlayer.roundLastOpened);
         }
 
         this.stealCountThisRound = 0;
@@ -317,6 +379,7 @@
 
         const getsABonus = playerGettingRobbed.bonusEligible;
         playerGettingRobbed.bonusEligible = false;
+        this.bonusRecipientId = getsABonus ? this.currentPlayer.id : 0; // the stealer gets it; the wheel appears once the steal message is dismissed
         this.stealCountThisRound++;
         this.stealEventText = this.currentPlayer.name + " stole the \"" + playerGettingRobbed.giftDesc + "\" from " + playerGettingRobbed.name + "!" + (getsABonus ? " Plus a bonus!": "");
         if (this.undoSnapshot) {
@@ -357,6 +420,7 @@
           description: '',
           players: JSON.parse(JSON.stringify(this.players)),
           gifts: JSON.parse(JSON.stringify(this.gifts)),
+          bonusGifts: JSON.parse(JSON.stringify(this.bonusGifts)),
           currentPlayerId: this.currentPlayer.id,
           justStoleSomething: this.justStoleSomething,
           justStolenGiftID: this.justStolenGiftID,
@@ -373,6 +437,9 @@
         // Copy values back into the existing objects (rather than replacing them) so the columns keep working
         saved.players.forEach(savedPlayer => Object.assign(this.players.find(p => p.id === savedPlayer.id), savedPlayer));
         saved.gifts.forEach(savedGift => Object.assign(this.gifts.find(g => g.id === savedGift.id), savedGift));
+        saved.bonusGifts.forEach(savedGift => Object.assign(this.bonusGifts.find(g => g.id === savedGift.id), savedGift));
+        this.bonusRecipientId = 0; // a bonus won from the undone steal is taken back too
+        this.bonusWinnerId = 0;
         this.currentPlayer = this.players.find(p => p.id === saved.currentPlayerId);
         this.justStoleSomething = saved.justStoleSomething;
         this.justStolenGiftID = saved.justStolenGiftID;
@@ -451,6 +518,24 @@
       onContinueAfterSteal() {
         this.restartTurnTime();
         this.showStealEventText = false;
+        if (this.doingEndSwap && !this.bonusPending) {
+          this.finishGame();
+        }
+      },
+      onBonusSpinEnd(prize) {
+        const gift = this.bonusGifts.find(g => g.id === prize.id);
+        gift.recipient = this.bonusRecipient.name;
+        this.bonusWinnerId = gift.id;
+        if (this.bonusGiftsRemaining === 0) { // that was the last one, so nobody is eligible anymore
+          this.players.forEach(p => { p.bonusEligible = false; });
+        }
+        setTimeout(() => { this.bonusResultVisible = true; }, 1500);
+      },
+      onContinueAfterBonus() {
+        this.bonusRecipientId = 0;
+        this.bonusWinnerId = 0;
+        this.bonusResultVisible = false;
+        this.restartTurnTime();
         if (this.doingEndSwap) {
           this.finishGame();
         }
@@ -478,6 +563,11 @@
           }
         }
 
+        this.bonusGiftFields = [
+          { key: 'name', label: 'Gift', sortable: false },
+          { key: 'giver', label: 'From', sortable: false },
+          { key: 'recipient', label: 'To', sortable: false, formatter: ({ value }) => value || 'Not awarded' },
+        ];
         this.distributionFields = [
           { key: 'description', label: 'Gift', sortable: false },
           { key: 'giver', label: 'From', sortable: true },
@@ -625,6 +715,10 @@
       restoreGame(saved) {
         this.players = saved.players;
         this.gifts = saved.gifts;
+        this.bonusGifts = saved.bonusGifts || this.bonusGifts; // saves from before bonus gifts existed have none
+        this.bonusRecipientId = saved.bonusRecipientId || 0;
+        this.bonusWinnerId = saved.bonusWinnerId || 0;
+        this.bonusResultVisible = this.bonusWinnerId !== 0; // if it already landed, go straight to the result
         this.splitIntoColumns();
         this.currentPlayer = this.players.find(p => p.id === saved.currentPlayerId);
         this.finished = saved.finished;
@@ -682,11 +776,15 @@
   .player-list-item {
     font-size: 22px;
   }
-  .player_list_item_bonus {
+  /* Doubled up with .player-list-item so it beats Bootstrap's blue ".list-group-item.active", which every player who has had a turn has */
+  .player-list-item.player_list_item_bonus {
     background-color: green;
+    border-color: green;
   }
   .gift-area {
     cursor: pointer;
+    position: relative; /* the number is positioned inside this; Bootstrap 5 columns no longer do it */
+    display: inline-block;
   }
   .gift-image {
     width: 150px;
@@ -695,10 +793,21 @@
   }
   .gift-number {
     position: absolute;
-    top: 55px;
-    left: 35px;
+    top: 0;
+    left: 0;
+    width: 75px; /* the left half of the gift box, beside the vertical ribbon */
+    height: 120px;
+    padding-top: 25px; /* the box part of the gift sits below the bow */
+    display: flex;
+    align-items: center;
+    justify-content: center;
     font-size: 30px;
+    font-weight: bold;
     color: black;
+    text-shadow: 0 0 4px #fff, 0 0 4px #fff, 0 0 4px #fff; /* white halo so it reads on every gift colour */
+  }
+  .gift-number p {
+    margin: 0;
   }
   .big-gift {
     position: fixed;
@@ -804,6 +913,28 @@
     margin-left: -725px;
     left: 50%;
     object-fit: contain;
+  }
+  .bonus-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000; /* above the board but below Bootstrap modals (1050+), so "Start a new game" still works */
+    background: rgba(0, 0, 0, 0.85);
+    color: white;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .bonus-wheel {
+    width: 700px;
+    max-width: 90vw;
+  }
+  .bonus-image {
+    max-width: 700px;
+    max-height: 600px;
+    margin: 20px 0;
+    border-radius: 8px;
   }
   .report-header {
     margin-top: 30px;
