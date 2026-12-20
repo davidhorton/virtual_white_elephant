@@ -15,8 +15,8 @@
       <b-button v-if="showBigGift" @click="copyUrl" id="copy-url-button" size="sm" variant="primary">Copy URL</b-button>
     </transition>
     <transition v-on:enter="enterAfterGiftVideo" v-bind:css="false">
-      <video v-if="showBigGift" id="gift-video" ref="giftVideo">
-        <source v-bind:src="giftVideoUrl(justOpenedGift.videoName)" type="video/mp4">
+      <video v-if="showBigGift" id="gift-video" ref="giftVideo" @ended="onGiftVideoEnded">
+        <source v-bind:src="giftVideoUrl(currentGiftVideoName)" type="video/mp4">
       </video>
     </transition>
 
@@ -149,6 +149,7 @@
   import { config } from "../gameDefinition.js";
   import { saveGame, loadGame } from "../gameStorage.js";
   import { undoState } from "../undoState.js";
+  import { playGlitch, stopGlitch } from "../glitch.js";
   import stealSoundFile from '../assets/stealSound.mp3'
   import openGiftSoundFile from '../assets/openGiftSound.mp3'
   import thatsTheGameSound from '../assets/thatsTheGame.mp3'
@@ -190,6 +191,7 @@
         firstPlayerWasStolenFrom: false,
         showGiftVideo: false,
         showBigGift: false,
+        playingAfterGlitchVideo: false, // not saved; true once the glitch is over and the gift's 2nd video has replaced the 1st
         justOpenedGift: {},
         justStoleSomething: false,
         justStolenGiftID: 0,
@@ -235,6 +237,9 @@
       };
     },
     computed: {
+      currentGiftVideoName() {
+        return this.playingAfterGlitchVideo ? this.justOpenedGift.afterGlitchVideoName : this.justOpenedGift.videoName;
+      },
       justOpenedGiftUrl() {
         return this.justOpenedGift.description + ": " + this.justOpenedGift.url
       },
@@ -399,6 +404,7 @@
         this.stealCountThisRound = 0;
         this.registerPlayerTime();
         this.justOpenedGift = gift;
+        this.playingAfterGlitchVideo = false;
         this.showBigGift = true;
         gift.opened = true;
         this.currentPlayer.selected = true;
@@ -511,6 +517,31 @@
             return gift;
           }
         }
+      },
+      // Some gifts have "glitchAfterVideo" set in gameDefinition.js: once their video finishes, the game falls apart.
+      // If the gift also has an "afterGlitchVideoName", that video then plays in the same player, and when it ends
+      // the turn moves on by itself (the same as clicking Continue).
+      async onGiftVideoEnded() {
+        const gift = this.justOpenedGift;
+        if (this.playingAfterGlitchVideo) {
+          this.onContinueAfterGift();
+          return;
+        }
+        if (!gift.glitchAfterVideo) {
+          return;
+        }
+
+        await playGlitch();
+
+        // The glitch blocks clicks, but the page could still have been left or reloaded while it ran
+        const video = this.$refs.giftVideo;
+        if (!gift.afterGlitchVideoName || !this.showBigGift || this.justOpenedGift.id !== gift.id || !video) {
+          return;
+        }
+        this.playingAfterGlitchVideo = true;
+        await this.$nextTick(); // let the <source> pick up the new file name
+        video.load();
+        video.play().catch(err => console.log("after-glitch video failed to play: " + err));
       },
       onContinueAfterGift() {
         const cleanUp = () => {
@@ -804,6 +835,7 @@
       },
     },
     beforeUnmount() {
+      stopGlitch();
       this.stopGoatScreams();
       undoState.available = false;
       undoState.undo = () => {};

@@ -13,7 +13,7 @@ function createPlayer(name) {
   }
 }
 
-function createGift(giver, videoName, description, url) {
+function createGift(giver, videoName, description, url, glitchAfterVideo = false, afterGlitchVideoName = '') {
   return {
     id: Math.floor(Math.random() * 1000000000),
     opened: false,
@@ -25,6 +25,8 @@ function createGift(giver, videoName, description, url) {
     description: description,
     url: url,
     stolenCount: 0,
+    glitchAfterVideo: glitchAfterVideo, // true = when the video ends, the whole screen glitches out (see src/glitch.js)
+    afterGlitchVideoName: afterGlitchVideoName, // optional 2nd video (in src/assets/giftvideos/) that plays once the glitch is over; the turn then moves on by itself
   }
 }
 
