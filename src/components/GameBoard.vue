@@ -152,6 +152,7 @@
   import stealSoundFile from '../assets/stealSound.mp3'
   import openGiftSoundFile from '../assets/openGiftSound.mp3'
   import thatsTheGameSound from '../assets/thatsTheGame.mp3'
+  import goatScreamSound from '../assets/goat_scream.mp3'
   import titleBlackImage from '../assets/titleBlack.png'
   import stealBorderImage from '../assets/stealBorder.png'
 
@@ -164,6 +165,12 @@
     '#e6194b', '#3cb44b', '#f5b800', '#4363d8', '#f58231', '#911eb4',
     '#0fb5c4', '#e83e8c', '#7cb518', '#6f42c1', '#fd7e14', '#20c997',
   ];
+
+  // Goat scream timing: after the first scream, each gap is 50% shorter than the last, down to a floor of
+  // one second. It then screams once a second for this long before stopping until the next turn starts.
+  const GOAT_GAP_SHRINK_FACTOR = 0.5;
+  const GOAT_MIN_GAP_SECONDS = 1;
+  const GOAT_FAST_RATE_DURATION_SECONDS = 20;
 
   export default {
     name: "GameBoard",
@@ -196,6 +203,8 @@
         undoSnapshot: null, // state just before the most recent steal; in memory only, never saved
         currentPlayer: {},
         lastTurnStartTime: 0,
+        goatScreamTimer: null, // not saved; the countdown restarts whenever a turn does
+        goatScreamAudios: [],
         openedGiftCount: 0,
         players: config.players,
         gifts: config.gifts,
@@ -231,6 +240,13 @@
       },
       bonusPending() {
         return this.bonusRecipientId !== 0;
+      },
+      // The id of the player who is currently making up their mind, or 0 when nobody is (an announcement,
+      // gift reveal, vote, bonus wheel, or the end of the game is on screen). Changes whenever a new decision starts.
+      decidingPlayerId() {
+        const busy = this.finished || this.showBigGift || this.showStealEventText || this.bonusPending ||
+          this.showProhibitedEndEventText || this.awaitingEndSwapDecision;
+        return busy || !this.currentPlayer ? 0 : (this.currentPlayer.id || 0);
       },
       bonusRecipient() {
         return this.players.find(p => p.id === this.bonusRecipientId);
@@ -282,6 +298,12 @@
       },
     },
     watch: {
+      decidingPlayerId(playerId) {
+        this.stopGoatScreams();
+        if (playerId) {
+          this.startGoatScreams();
+        }
+      },
       undoSnapshot(snapshot) {
         undoState.available = snapshot !== null;
         undoState.description = snapshot ? snapshot.description : '';
@@ -306,6 +328,39 @@
             return player;
           }
         }
+      },
+      startGoatScreams() {
+        const firstScreamSeconds = config.goatScreamAfterSeconds;
+        if (!(firstScreamSeconds > 0)) {
+          return; // feature not configured
+        }
+        let fastRateStartedAt = null; // when the screaming reached its once-a-second pace
+        const scheduleScream = (waitSeconds) => {
+          this.goatScreamTimer = setTimeout(() => {
+            if (fastRateStartedAt !== null && Date.now() - fastRateStartedAt >= GOAT_FAST_RATE_DURATION_SECONDS * 1000) {
+              this.goatScreamTimer = null;
+              return;
+            }
+            const audio = new Audio(goatScreamSound);
+            this.goatScreamAudios.push(audio);
+            audio.addEventListener('ended', () => {
+              this.goatScreamAudios = this.goatScreamAudios.filter(a => a !== audio);
+            });
+            audio.play().catch(() => {}); // the browser may block playback until the page has been interacted with
+            const nextWaitSeconds = Math.max(waitSeconds * GOAT_GAP_SHRINK_FACTOR, GOAT_MIN_GAP_SECONDS);
+            if (nextWaitSeconds === GOAT_MIN_GAP_SECONDS && fastRateStartedAt === null) {
+              fastRateStartedAt = Date.now();
+            }
+            scheduleScream(nextWaitSeconds);
+          }, waitSeconds * 1000);
+        };
+        scheduleScream(firstScreamSeconds);
+      },
+      stopGoatScreams() {
+        clearTimeout(this.goatScreamTimer);
+        this.goatScreamTimer = null;
+        this.goatScreamAudios.forEach(audio => audio.pause());
+        this.goatScreamAudios = [];
       },
       registerPlayerTime() {
         this.currentPlayer.timeSpentMilliseconds += (new Date().getTime() - this.lastTurnStartTime);
@@ -749,6 +804,7 @@
       },
     },
     beforeUnmount() {
+      this.stopGoatScreams();
       undoState.available = false;
       undoState.undo = () => {};
     },

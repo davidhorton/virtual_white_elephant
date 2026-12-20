@@ -42,6 +42,7 @@ function createBonusGift(name, giver, image) {
 export const config = {
   firstPlayerEndSwap: true,
   firstPlayerEndSwapStrict: false,
+  goatScreamAfterSeconds: 45, // seconds a player can take before the goat starts screaming; 0 turns it off
   players: [
     createPlayer("Steve"),
     createPlayer("Alice"),
