@@ -268,8 +268,8 @@
         const available = this.bonusGifts.filter(g => !g.recipient || g.id === this.bonusWinnerId);
         return available.map((g, i) => ({
           id: g.id,
-          name: g.name,
-          value: g.name,
+          name: String(i + 1), // numbered, not named, so nobody sees what the bonus gifts are before they're awarded
+          value: String(i + 1),
           bgColor: i === available.length - 1 && i % BONUS_WHEEL_COLORS.length === 0 && i > 0 ? BONUS_WHEEL_COLORS[5] : BONUS_WHEEL_COLORS[i % BONUS_WHEEL_COLORS.length],
           color: '#ffffff',
           weight: 1,
