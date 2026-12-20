@@ -35,7 +35,6 @@
     <div v-if="bonusPending && !showStealEventText" class="bonus-overlay">
       <template v-if="bonusWinner && bonusResultVisible">
         <h1>{{bonusRecipient.name}} wins the {{bonusWinner.name}}!</h1>
-        <h3>From {{bonusWinner.giver}}</h3>
         <img class="bonus-image" :src="bonusImageUrl(bonusWinner.image)" :alt="bonusWinner.name">
         <b-button @click="onContinueAfterBonus" size="lg" variant="primary">Continue -></b-button>
       </template>
