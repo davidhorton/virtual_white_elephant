@@ -1,11 +1,8 @@
-import Vue from 'vue'
-import Router from 'vue-router'
-import Dashboard from '@/components/Dashboard'
+import { createRouter, createWebHistory } from 'vue-router'
+import Dashboard from '@/components/Dashboard.vue'
 
-Vue.use(Router)
-
-export default new Router({
-  mode: 'history',
+export default createRouter({
+  history: createWebHistory(),
   routes: [
     {
       path: '/',

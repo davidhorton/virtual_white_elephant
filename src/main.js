@@ -1,24 +1,26 @@
-// The Vue build version to load with the `import` command
-// (runtime-only or standalone) has been set in webpack.base.conf with an alias.
-import Vue from 'vue'
-import VueChatScroll from 'vue-chat-scroll'
-import App from './App'
+import { createApp } from 'vue'
+import App from './App.vue'
 import router from './router'
-import BootstrapVue from 'bootstrap-vue'
-import './fa.config';
+import { createBootstrap } from 'bootstrap-vue-next'
+import {
+  BApp, BButton, BCard, BCol, BContainer, BListGroup, BListGroupItem, BRow, BSpinner, BTable,
+} from 'bootstrap-vue-next/components'
+import FontAwesomeIcon from './fa.config'
 
 import 'bootstrap/dist/css/bootstrap.css'
-import 'bootstrap-vue/dist/bootstrap-vue.css'
+import 'bootstrap-vue-next/dist/bootstrap-vue-next.css'
 
-Vue.use(BootstrapVue);
-Vue.use(VueChatScroll);
+const app = createApp(App)
 
-Vue.config.productionTip = false;
+app.use(router)
+app.use(createBootstrap())
 
-/* eslint-disable no-new */
-new Vue({
-  el: '#app',
-  router,
-  components: { App },
-  template: '<App/>'
-});
+// Register the Bootstrap components used in templates (kebab-case tags such as <b-button>)
+const bootstrapComponents = {
+  BApp, BButton, BCard, BCol, BContainer, BListGroup, BListGroupItem, BRow, BSpinner, BTable,
+}
+Object.entries(bootstrapComponents).forEach(([name, component]) => app.component(name, component))
+
+app.component('font-awesome-icon', FontAwesomeIcon) // registered globally
+
+app.mount('#app')

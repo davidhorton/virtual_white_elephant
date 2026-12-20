@@ -1,6 +1,8 @@
 <template>
   <div id="app">
-    <router-view/>
+    <b-app>
+      <router-view/>
+    </b-app>
   </div>
 </template>
 
